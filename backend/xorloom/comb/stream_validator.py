@@ -6,7 +6,8 @@ import struct
 from dataclasses import dataclass, field
 
 from xorloom.comb.constants import COMB_MAGIC, HEADER_FIXED_WIDTH, MAX_BUFFER_BYTES, TOOTH_MAGIC
-from xorloom.comb.width import validate_block_width, WidthCursor
+from xorloom.comb.tail_guard import detect_trailing_garbage
+from xorloom.comb.width import validate_block_width
 from xorloom.comb.xor_lane import diagnose_xor_lane, verify_record_parity
 from xorloom.spindle.version_gate import gate_header_version
 
@@ -105,12 +106,15 @@ def scan_endian_width(buf: bytes) -> StreamReport:
 
 
 def scan_trailing_garbage(buf: bytes, block_width: int) -> StreamReport:
+    """尾料扫描 — 直接委托 tail_guard 唯一仲裁（block_width 仅留作调用兼容）。"""
     rep = StreamReport()
-    cursor = WidthCursor(offset=HEADER_FIXED_WIDTH, block_width=block_width, total_bytes=len(buf))
-    while cursor.can_read_record():
-        cursor.advance_one_record()
-    if cursor.offset < len(buf):
-        rep.add("trailing_garbage", cursor.offset, f"len={len(buf) - cursor.offset}")
+    verdict = detect_trailing_garbage(buf)
+    if verdict.has_trailing_garbage:
+        rep.add(
+            "trailing_garbage",
+            verdict.tail_offset or 0,
+            f"len={verdict.tail_len}",
+        )
     return rep
 
 

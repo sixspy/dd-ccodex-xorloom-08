@@ -21,12 +21,23 @@ def list_formal_books(limit: int = 40) -> list[dict[str, Any]]:
 
 
 def propose_book(trace_id: int, book_no: str, version: int) -> dict[str, Any]:
-    """晋升正式册入口 — 当前母仓仅落草稿行，不切正式。"""
+    """晋升正式册入口 — 路径甲：含尾料的迹零正式刀，母仓仅落净刀草稿。"""
     conn = db.connect()
     try:
-        trace = conn.execute("SELECT id, preview_ok FROM cut_traces WHERE id=?", (trace_id,)).fetchone()
+        trace = conn.execute(
+            "SELECT id, preview_ok, summary_json FROM cut_traces WHERE id=?", (trace_id,)
+        ).fetchone()
         if not trace:
             return {"ok": False, "error": "trace_missing"}
+        # 同源复核：即便有含尾迹混入，正式册也拒绝吞刀
+        summary = json.loads(trace["summary_json"]) if trace["summary_json"] else {}
+        if summary.get("trailing_garbage_len", 0) > 0:
+            return {
+                "ok": False,
+                "error": "trailing_garbage_rejected",
+                "status": "rejected",
+                "path": "A",
+            }
         if not trace["preview_ok"]:
             return {"ok": False, "error": "preview_not_green", "status": "pending"}
         cur = conn.execute(

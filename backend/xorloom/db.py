@@ -78,6 +78,9 @@ CREATE TABLE IF NOT EXISTS thermal_samples (
     threshold_kb INTEGER NOT NULL,
     xor_digest_hex TEXT NOT NULL,
     kit_green INTEGER NOT NULL DEFAULT 0,
+    contaminated INTEGER NOT NULL DEFAULT 0,
+    tail_len INTEGER NOT NULL DEFAULT 0,
+    effective_cut_bytes INTEGER NOT NULL DEFAULT 0,
     sampled_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -115,11 +118,25 @@ CREATE TABLE IF NOT EXISTS cut_runs (
 """
 
 
+def _migrate(c: sqlite3.Connection) -> None:
+    """旧库平滑加列 — 已有列时 PRAGMA 报重复则跳过。"""
+    existing = {r["name"] for r in c.execute("PRAGMA table_info(thermal_samples)").fetchall()}
+    additions = {
+        "contaminated": "INTEGER NOT NULL DEFAULT 0",
+        "tail_len": "INTEGER NOT NULL DEFAULT 0",
+        "effective_cut_bytes": "INTEGER NOT NULL DEFAULT 0",
+    }
+    for name, decl in additions.items():
+        if name not in existing:
+            c.execute(f"ALTER TABLE thermal_samples ADD COLUMN {name} {decl}")
+
+
 def init_schema(conn: sqlite3.Connection | None = None) -> None:
     own = conn is None
     c = conn or connect()
     try:
         c.executescript(SCHEMA_SQL)
+        _migrate(c)
         c.commit()
     finally:
         if own:

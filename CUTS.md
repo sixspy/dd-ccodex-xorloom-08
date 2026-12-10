@@ -19,3 +19,8 @@
 | 15 | thermal_over | 温升内存越阈齐套绿 |
 
 母仓行为：`POST /api/cuts/NN/run` 一律 `pending`，默认不写正式切削册。
+
+例外（xorloom-08）：第 8 刀已落地路径甲「尾随垃圾禁吞」。
+`POST /api/cuts/08/run` 对样例流走 `tail_guard` 同源仲裁，含尾返回 `rejected`、
+净流返回 `clean`，均不写正式册；投喂入口对含尾流返回 422 且四面零增，
+废块匣硬拒 `trailing_garbage` 收纳，温升板含垃圾不标绿。

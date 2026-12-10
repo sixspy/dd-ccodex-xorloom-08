@@ -12,6 +12,7 @@ from xorloom.comb.constants import (
     REGISTERED_BLACKBOX_VERSIONS,
     TOOTH_MAGIC,
 )
+from xorloom.comb.tail_guard import detect_trailing_garbage
 from xorloom.comb.width import WidthCursor, read_block_width_be, validate_block_width
 from xorloom.comb.xor_lane import diagnose_xor_lane, verify_record_parity
 
@@ -118,11 +119,12 @@ def parse_comb_buffer(buf: bytes, endian: str = "big") -> ParseOutcome:
         out.teeth.append(tooth)
         cursor.advance_one_record()
         idx += 1
-    tail_start = cursor.offset
-    if tail_start < len(buf):
+    # 尾料识别唯一来源：tail_guard 仲裁，parser 不再自行判尾
+    verdict = detect_trailing_garbage(buf)
+    if verdict.has_trailing_garbage:
+        tail_start = verdict.tail_offset or len(buf)
         out.trailing_garbage = buf[tail_start:]
-        if out.trailing_garbage:
-            out.scrap_reasons.append("trailing_garbage")
+        out.scrap_reasons.append("trailing_garbage")
     out.ok = len(out.scrap_reasons) == 0 and len(out.teeth) > 0
     return out
 

@@ -11,6 +11,7 @@ from xorloom import auth
 from xorloom.cut_registry import list_cuts
 from xorloom.heatperf import thermal_service
 from xorloom.loom import buffer_lock, feed_service, weave_log
+from xorloom.loom.ingest_gate import TrailingGarbageRejected
 from xorloom.scrap import box_service, reason_catalog
 from xorloom.spindle import formal_book, trace_service, version_gate
 
@@ -46,11 +47,30 @@ def me(user=Depends(require_user)) -> dict[str, Any]:
 class FeedBody(BaseModel):
     label: str = Field(min_length=1)
     raw_hex: str = Field(min_length=2)
+    loom_id: int | None = None
 
 
 @router.post("/api/loom/feed")
 def loom_feed(body: FeedBody, user=Depends(require_user)) -> dict[str, Any]:
-    return feed_service.ingest_hex_label(body.label, body.raw_hex)
+    try:
+        return feed_service.ingest_hex_label(body.label, body.raw_hex, loom_id=body.loom_id)
+    except TrailingGarbageRejected as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": "trailing_garbage_rejected",
+                "path": "A",
+                "tail_verdict": exc.verdict.to_dict(),
+                "contention": exc.contention,
+                "loom_id": exc.loom_id,
+                "rejected_writes": {
+                    "comb_feeds": 0,
+                    "cut_traces": 0,
+                    "scrap_blocks": 0,
+                    "formal_cuts": 0,
+                },
+            },
+        ) from exc
 
 
 @router.get("/api/loom/feeds")
@@ -107,12 +127,33 @@ class HeatSampleBody(BaseModel):
     mem_kb: int
     threshold_kb: int = 1024
     chunk_hex: list[str] = Field(default_factory=list)
+    sample_hex: str | None = None
 
 
 @router.post("/api/heat/sample")
 def heat_sample(body: HeatSampleBody, user=Depends(require_user)) -> dict[str, Any]:
     chunks = [bytes.fromhex(h) for h in body.chunk_hex if h]
-    return thermal_service.sample_memory(body.loom_id, body.mem_kb, body.threshold_kb, chunks)
+    return thermal_service.sample_memory(
+        body.loom_id,
+        body.mem_kb,
+        body.threshold_kb,
+        chunks,
+        sample_hex=body.sample_hex,
+    )
+
+
+class HeatReplayBody(BaseModel):
+    loom_id: int
+    sample_hex: str = Field(min_length=2)
+    replays: int = 200
+    window: int = 64
+
+
+@router.post("/api/heat/replay")
+def heat_replay(body: HeatReplayBody, user=Depends(require_user)) -> dict[str, Any]:
+    return thermal_service.replay_pressure(
+        body.loom_id, body.sample_hex, replays=body.replays, window=body.window
+    )
 
 
 @router.get("/api/versions")

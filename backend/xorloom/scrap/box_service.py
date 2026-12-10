@@ -6,9 +6,16 @@ from typing import Any
 
 from xorloom import db
 from xorloom.comb.constants import SCRAP_REASON_LABELS
+from xorloom.comb.tail_guard import TAIL_GUARD_PATH
+from xorloom.loom.ingest_gate import TailGuardViolation
 
 
 def box_scrap(feed_id: int | None, reason_code: str, detail: str | None = None) -> int:
+    # 路径甲硬护栏：尾料只能在入口拒写，禁止走乙路径把垃圾收纳进废块匣
+    if reason_code == "trailing_garbage" and TAIL_GUARD_PATH == "A":
+        raise TailGuardViolation(
+            "path A forbids boxing trailing_garbage; reject at ingest instead"
+        )
     conn = db.connect()
     try:
         cur = conn.execute(
